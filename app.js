@@ -219,9 +219,10 @@ async function handleLogin() {
         currentTeacherId = studentData.teacher_id || 'admin';
     } else {
         const mapping = getMapping(); // 依據當前偵測到的老師 ID 獲取名單
-        if (mapping[account]) {
-            currentUser = { ...mapping[account], id: account };
-            currentTeacherId = mapping[account].teacher_id || 'admin';
+        const matched = mapping[account] || (typeof STUDENT_MAPPING !== 'undefined' ? STUDENT_MAPPING[account] : null);
+        if (matched) {
+            currentUser = { ...matched, id: account };
+            currentTeacherId = matched.teacher_id || 'admin';
         }
     }
 
@@ -273,9 +274,12 @@ async function checkAutoLogin() {
     if (studentData) {
         currentUser = { ...studentData, weakNodes: studentData.weak_nodes };
         currentTeacherId = studentData.teacher_id || 'admin';
-    } else if (mapping[savedId]) {
-        currentUser = { ...mapping[savedId], id: savedId };
-        currentTeacherId = mapping[savedId].teacher_id || 'admin';
+    } else {
+        const matched = mapping[savedId] || (typeof STUDENT_MAPPING !== 'undefined' ? STUDENT_MAPPING[savedId] : null);
+        if (matched) {
+            currentUser = { ...matched, id: savedId };
+            currentTeacherId = matched.teacher_id || 'admin';
+        }
     }
 
     if (currentUser) {
@@ -874,13 +878,17 @@ async function renderProgressOverview() {
         DatabaseService.getAllProgress(currentTeacherId).catch(() => [])
     ]);
 
-    // 降級防護：如果雲端因連線或設定問題抓不到名單，但本地已有上傳解析過的 customMapping，就作爲備援顯示
-    if ((!cloudStudents || cloudStudents.length === 0) && customMapping && Object.keys(customMapping).length > 0) {
-        cloudStudents = Object.keys(customMapping).map(id => ({
-            id: id,
-            name: customMapping[id].name,
-            weak_nodes: customMapping[id].weakNodes
-        }));
+    // 降級防護：如果雲端因連線或設定問題抓不到名單，依序嘗試該教師的本地快取或預設名單
+    if (!cloudStudents || cloudStudents.length === 0) {
+        const teacherMappingStr = localStorage.getItem(`custom_mapping_${currentTeacherId}`);
+        const localMap = teacherMappingStr ? JSON.parse(teacherMappingStr) : (customMapping || (currentTeacherId === 'admin' && typeof STUDENT_MAPPING !== 'undefined' ? STUDENT_MAPPING : null));
+        if (localMap && Object.keys(localMap).length > 0) {
+            cloudStudents = Object.keys(localMap).map(id => ({
+                id: id,
+                name: localMap[id].name,
+                weak_nodes: localMap[id].weakNodes
+            }));
+        }
     }
 
     tbody.innerHTML = '';
