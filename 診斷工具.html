@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>系統連線診斷工具</title>
+    <style>
+        body { font-family: system-ui; padding: 40px; line-height: 1.6; background: #f4f7f9; }
+        .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); max-width: 600px; margin: auto; }
+        h1 { color: #007AFF; text-align: center; }
+        .status-item { display: flex; justify-content: space-between; padding: 10px; border-bottom: 1px solid #eee; }
+        .ok { color: green; font-weight: bold; }
+        .fail { color: red; font-weight: bold; }
+        .warn { color: orange; font-weight: bold; }
+        pre { background: #eee; padding: 10px; overflow-x: auto; font-size: 12px; }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>🔍 系統診斷報告</h1>
+        <div id="results">正在進行檢測...</div>
+        <hr>
+        <h3>🛠 建議動作：</h3>
+        <p>1. 請截圖或複製上方檢測結果給我。</p>
+        <p>2. 如果需要檢查題庫覆蓋率，請前往 <a href="題庫管理中心.html" style="color: #007AFF; font-weight: bold;">題庫稽核管理中心</a>。</p>
+        <p>3. 如果看到「❌ 獲取雲端設定失敗」，請確認網路是否正常。</p>
+    </div>
+
+    <!-- 依序載入所有腳本 -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="db.js"></script>
+    <script src="data.js"></script>
+    <script src="extra_data.js"></script>
+    
+    <script>
+        window.onload = async function() {
+            const results = document.getElementById('results');
+            let html = '';
+            
+            const checks = [
+                { name: 'Supabase SDK 載入', test: () => typeof supabase !== 'undefined' },
+                { name: '資料庫服務 (DatabaseService)', test: () => typeof DatabaseService !== 'undefined' },
+                { name: '基本題庫 (STUDENT_MAPPING)', test: () => typeof STUDENT_MAPPING !== 'undefined' },
+                { name: '擴充題庫 (EXTRA_QUESTION_BANK)', test: () => typeof EXTRA_QUESTION_BANK !== 'undefined' },
+                { name: 'Supabase 客戶端初始化', test: () => typeof supabaseClient !== 'undefined' && supabaseClient !== null }
+            ];
+
+            for (const check of checks) {
+                const passed = check.test();
+                html += `<div class="status-item">
+                    <span>${check.name}</span>
+                    <span class="${passed ? 'ok' : 'fail'}">${passed ? '✅ 成功' : '❌ 失敗'}</span>
+                </div>`;
+            }
+
+            // 測試雲端抓取
+            try {
+                if (typeof DatabaseService !== 'undefined') {
+                    const settings = await DatabaseService.getSystemSettings();
+                    html += `<div class="status-item">
+                        <span>雲端連線測試 (App Settings)</span>
+                        <span class="ok">✅ 成功 (${settings.ai_mode ? 'AI啟動' : 'AI關閉'})</span>
+                    </div>`;
+                }
+            } catch (e) {
+                html += `<div class="status-item">
+                    <span>雲端連線測試</span>
+                    <span class="fail">❌ 失敗 (${e.message})</span>
+                </div>`;
+            }
+
+            results.innerHTML = html;
+        };
+    </script>
+</body>
+</html>

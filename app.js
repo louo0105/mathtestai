@@ -190,15 +190,15 @@ function setupEventListeners() {
 
 // 登入處理
 async function handleLogin() {
-    const num = studentInput.value.trim().toLowerCase();
-    if (!num) {
-        showError('請輸入號碼');
+    const account = studentInput.value.trim().toLowerCase();
+    if (!account) {
+        showError('請輸入教育雲帳號');
         return;
     }
 
     // 教師登入判斷
-    if (['admin', 'teacher', 'admin3', 'admin4', 'admin6'].includes(num)) {
-        currentTeacherId = num === 'teacher' ? 'admin' : num;
+    if (['admin', 'teacher', 'admin3', 'admin4', 'admin6'].includes(account)) {
+        currentTeacherId = account === 'teacher' ? 'admin' : account;
         localStorage.setItem('quiz_teacher_id', currentTeacherId);
         
         // 抓取該老師目前的 AI 設定
@@ -212,21 +212,21 @@ async function handleLogin() {
     }
 
     // 優先從資料庫撈取，若無則用本地 mapping
-    let studentData = await DatabaseService.getStudent(num);
+    let studentData = await DatabaseService.getStudent(account);
 
     if (studentData) {
         currentUser = { ...studentData, weakNodes: studentData.weak_nodes };
         currentTeacherId = studentData.teacher_id || 'admin';
     } else {
         const mapping = getMapping(); // 依據當前偵測到的老師 ID 獲取名單
-        if (mapping[num]) {
-            currentUser = { ...mapping[num], id: num };
-            currentTeacherId = mapping[num].teacher_id || 'admin';
+        if (mapping[account]) {
+            currentUser = { ...mapping[account], id: account };
+            currentTeacherId = mapping[account].teacher_id || 'admin';
         }
     }
 
     if (currentUser) {
-        localStorage.setItem('quiz_user_id', num);
+        localStorage.setItem('quiz_user_id', account);
         localStorage.setItem('quiz_teacher_id', currentTeacherId);
         
         // 依照該學生的老師載入相對應的 AI 設定
@@ -252,10 +252,10 @@ async function handleLogin() {
             }
         }
         
-        await loadUserProgress(num);
+        await loadUserProgress(account);
         showDashboard();
     } else {
-        showError('找不到該號碼，請重新輸入');
+        showError('找不到該教育雲帳號，請重新輸入');
     }
 }
 
@@ -703,24 +703,46 @@ function handleOdsUpload(file) {
             const headerRow1 = jsonData[1] || []; 
             const headerRow2 = jsonData[2] || []; 
             
-            // 2. 第一階段：建立知識點欄位索引地圖 (處理合併儲存格邏輯)
+            // 2. 第一階段：建立知識點欄位索引地圖與偵測教育雲帳號欄 (處理合併儲存格邏輯)
             const nodeGroups = {}; 
-            let activeNodeCode = null;
             let nodeStartIndices = [];
+            let eduAccountColIdx = -1;
 
-            // 先找出所有起始點
+            const totalHeaderCols = Math.max(headerRow0.length, headerRow1.length, headerRow2.length);
+            for (let j = 0; j < totalHeaderCols; j++) {
+                const h0 = String(headerRow0[j] || "").trim();
+                const h1 = String(headerRow1[j] || "").trim();
+                const h2 = String(headerRow2[j] || "").trim();
+                if (eduAccountColIdx === -1 && (h0.includes('教育雲帳號') || h1.includes('教育雲帳號') || h2.includes('教育雲帳號'))) {
+                    eduAccountColIdx = j;
+                }
+            }
+
+            // 先找出所有知識點起始點
             for (let j = 0; j < Math.max(headerRow0.length, headerRow2.length); j++) {
                 const cell0 = String(headerRow0[j] || "").trim();
-                if (cell0 !== "" && cell0 !== "undefined" && cell0 !== "學生" && cell0 !== "完成率") {
-                    const code = cell0.split(' ')[0].toUpperCase();
-                    if (code.includes('-')) {
-                        activeNodeCode = code;
+                if (cell0 !== "" && cell0 !== "undefined" && cell0 !== "學生" && cell0 !== "完成率" && cell0 !== "教育雲帳號") {
+                    const nodeMatch = cell0.match(/^([A-Z]+-\d+(?:-\d+)*(?:-S\d+)?)/i);
+                    if (nodeMatch) {
+                        const code = nodeMatch[1].toUpperCase();
                         nodeStartIndices.push({ code: code, start: j });
-                        // 紀錄描述
-                        const desc = cell0.split(' ').slice(1).join(' ').trim() || code;
+                        // 紀錄描述 (相容代碼與描述間有無空白的格式)
+                        const desc = cell0.slice(nodeMatch[1].length).trim() || code;
                         if (typeof NODES_DESCRIPTIONS !== 'undefined') {
-                             NODES_DESCRIPTIONS[code] = desc;
+                            NODES_DESCRIPTIONS[code] = desc;
                         }
+                    }
+                }
+            }
+
+            // 找出最後一個節點的結束邊界 (排除結尾的「完成率」欄)
+            let endLimit = headerRow2.length - 1;
+            if (nodeStartIndices.length > 0) {
+                const lastStart = nodeStartIndices[nodeStartIndices.length - 1].start;
+                for (let j = lastStart + 1; j < headerRow0.length; j++) {
+                    if (String(headerRow0[j] || "").trim() === "完成率") {
+                        endLimit = Math.min(endLimit, j - 1);
+                        break;
                     }
                 }
             }
@@ -729,7 +751,7 @@ function handleOdsUpload(file) {
             for (let k = 0; k < nodeStartIndices.length; k++) {
                 const node = nodeStartIndices[k];
                 const start = node.start;
-                const end = (k + 1 < nodeStartIndices.length) ? nodeStartIndices[k + 1].start - 1 : headerRow2.length - 1;
+                const end = (k + 1 < nodeStartIndices.length) ? nodeStartIndices[k + 1].start - 1 : endLimit;
                 
                 nodeGroups[node.code] = [];
                 for (let col = start; col <= end; col++) {
@@ -743,7 +765,7 @@ function handleOdsUpload(file) {
                 const row = jsonData[i];
                 if (!row || row.length === 0) continue;
 
-                // 解析姓名與 ID
+                // 解析姓名與帳號 (優先使用「教育雲帳號」欄，無該欄時才退回座號編碼)
                 let nameStr = String(row[0] || "").trim();
                 if (!nameStr || nameStr === 'undefined') continue;
 
@@ -775,14 +797,26 @@ function handleOdsUpload(file) {
                 } else { fallbackId++; }
                 if (name === "") name = nameStr;
 
-                // 4. 第三階段：核心弱點判定 (嚴格遵守：只看「答對率」那一欄，即區塊最後一欄)
+                if (eduAccountColIdx !== -1) {
+                    const eduAccount = String(row[eduAccountColIdx] !== undefined ? row[eduAccountColIdx] : "").trim().toLowerCase();
+                    if (eduAccount) {
+                        id = eduAccount;
+                    }
+                }
+
+                // 4. 第三階段：核心弱點判定 (嚴格遵守：只看「節點答對率」那一欄，即區塊最後一個「答對率」欄)
                 const weakNodes = [];
                 for (let code in nodeGroups) {
                     const cols = nodeGroups[code];
                     if (cols.length === 0) continue;
 
-                    // 取得該節點區塊的最後一欄（即答對率）
-                    const rateColIdx = cols[cols.length - 1];
+                    let rateColIdx = cols[cols.length - 1];
+                    for (let c = cols.length - 1; c >= 0; c--) {
+                        if (String(headerRow2[cols[c]] || "").trim() === "答對率") {
+                            rateColIdx = cols[c];
+                            break;
+                        }
+                    }
                     let val = String(row[rateColIdx] !== undefined ? row[rateColIdx] : "").trim();
 
                     if (val !== "" && val !== "-") {
@@ -856,8 +890,8 @@ async function renderProgressOverview() {
         return;
     }
 
-    // 依照座號排序
-    cloudStudents.sort((a, b) => parseInt(a.id) - parseInt(b.id));
+    // 依照帳號排序 (相容教育雲帳號與數字座號)
+    cloudStudents.sort((a, b) => String(a.id).localeCompare(String(b.id), undefined, { numeric: true }));
 
     cloudStudents.forEach(student => {
         const studentWeakNodes = [...new Set(student.weak_nodes || [])];
@@ -964,7 +998,7 @@ async function renderActivityLog() {
     // 過濾搜尋
     const filtered = records.filter(r => {
         const nameMatch = r.name && String(r.name).toLowerCase().includes(search);
-        const idMatch = r.student_id && String(r.student_id).includes(search);
+        const idMatch = r.student_id && String(r.student_id).toLowerCase().includes(search);
         return nameMatch || idMatch;
     });
 
@@ -1001,7 +1035,7 @@ async function exportRecordsToCSV() {
         return;
     }
 
-    let csvContent = "學號,姓名,練習項目代碼,練習項目名稱,難度,正確率,耗時,最後練習時間\n";
+    let csvContent = "教育雲帳號,姓名,練習項目代碼,練習項目名稱,難度,正確率,耗時,最後練習時間\n";
 
     records.forEach(r => {
         const levelName = { 'beginner': '初階', 'intermediate': '中階', 'advanced': '進階', 'literacy': '素養題' }[r.level] || r.level;

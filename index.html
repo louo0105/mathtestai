@@ -19,9 +19,9 @@
                 </header>
                 <div class="login-card glass">
                     <h2>學生登入</h2>
-                    <p>請輸入您的號碼開始練習</p>
+                    <p>請輸入您的教育雲帳號開始練習</p>
                     <div class="input-group">
-                        <input type="text" id="student-number" placeholder="您的號碼 (例: 502, 515...)">
+                        <input type="text" id="student-number" placeholder="您的教育雲帳號 (例: wcps11102)">
                         <button id="login-btn" class="btn-primary">進入系統</button>
                     </div>
                     <p id="login-error" class="error-msg"></p>
@@ -120,7 +120,7 @@
             <main class="container">
                 <section class="teacher-section card glass">
                     <h2>更新學生弱點 (上傳 ODS)</h2>
-                    <p class="section-desc">請上傳包含「學號、姓名、答對率」的 ODS 檔案。</p>
+                    <p class="section-desc">請上傳包含「學生、教育雲帳號、答對率」的 ODS 檔案。</p>
                     <div class="upload-zone" id="drop-zone">
                         <input type="file" id="ods-input" accept=".ods,.xlsx,.xls" hidden>
                         <div class="upload-content">
@@ -195,7 +195,7 @@
                         <table class="report-table">
                             <thead>
                                 <tr>
-                                    <th>學號</th>
+                                    <th>教育雲帳號</th>
                                     <th>姓名</th>
                                     <th>總弱點數</th>
                                     <th>已完成(初/中/高/素)</th>
@@ -217,14 +217,14 @@
                         </div>
                     </div>
                     <div class="table-controls">
-                        <input type="text" id="student-search" placeholder="搜尋姓名或學號...">
+                        <input type="text" id="student-search" placeholder="搜尋姓名或教育雲帳號...">
                         <button id="refresh-btn" class="btn-outline">重新整理數據</button>
                     </div>
                     <div class="table-wrapper">
                         <table class="report-table">
                             <thead>
                                 <tr>
-                                    <th>學號</th>
+                                    <th>教育雲帳號</th>
                                     <th>姓名</th>
                                     <th>練習項目</th>
                                     <th>難度</th>

@@ -317,16 +317,16 @@
             <div class="stat-label">總知識點數</div>
         </div>
         <div class="stat-card">
-            <div class="stat-value" id="coverage-pct" style="color: var(--success);">0%</div>
-            <div class="stat-label">題庫覆蓋率</div>
+            <div class="stat-value" id="bank1-qs" style="color: var(--primary);">0</div>
+            <div class="stat-label">題庫1 總題數</div>
         </div>
         <div class="stat-card">
-            <div class="stat-value" id="missing-count" style="color: var(--danger);">0</div>
-            <div class="stat-label">缺題知識點</div>
+            <div class="stat-value" id="bank2-qs" style="color: var(--warning);">0</div>
+            <div class="stat-label">題庫2 總題數</div>
         </div>
         <div class="stat-card">
-            <div class="stat-value" id="total-qs">0</div>
-            <div class="stat-label">累積題目總數</div>
+            <div class="stat-value" id="total-qs" style="color: var(--success);">0</div>
+            <div class="stat-label">雙題庫總題數</div>
         </div>
     </div>
 
@@ -357,7 +357,8 @@
                 <th>狀態</th>
                 <th>知識點代碼</th>
                 <th>內容描述</th>
-                <th>題數 (初/中/高/素養)</th>
+                <th>題庫1 (初/中/高/素)</th>
+                <th>題庫2 (初/中/高/素)</th>
             </tr>
         </thead>
         <tbody id="audit-tbody">
@@ -374,8 +375,9 @@
 
 <!-- 載入資料 -->
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="data.js"></script>
-<script src="extra_data.js"></script>
+<script src="data.js" charset="UTF-8"></script>
+<script src="extra_data.js" charset="UTF-8"></script>
+<script src="extra_data_2.js" charset="UTF-8"></script>
 
 <script>
     let currentFilter = 'all';
@@ -384,76 +386,85 @@
     let currentMode = 'patch'; // 'full' or 'patch'
 
     function initAudit() {
-        // 讀取生成時間
+        console.log("Initializing Audit...");
         const timeBadge = document.getElementById('last-refresh-time');
-        if (typeof EXTRA_DATA_UPDATE_TIME !== 'undefined') {
-            timeBadge.innerHTML = `📅 本地題庫最後更新：${EXTRA_DATA_UPDATE_TIME}`; 
-        } else {
-            timeBadge.innerHTML = `📅 本地題庫最後更新：尚未進行全量更新`;
-        }
-
-        // 模擬 app.js 的合併邏輯
-        const masterBank = JSON.parse(JSON.stringify(QUESTION_BANK));
-        
-        if (typeof EXTRA_QUESTION_BANK !== 'undefined') {
-            for (const node in EXTRA_QUESTION_BANK) {
-                const cleanNode = node.trim().toUpperCase();
-                if (!masterBank[cleanNode]) masterBank[cleanNode] = { beginner: [], intermediate: [], advanced: [], literacy: [] };
-                
-                for (const level in EXTRA_QUESTION_BANK[node]) {
-                    if (!masterBank[cleanNode][level]) masterBank[cleanNode][level] = [];
-                    masterBank[cleanNode][level] = masterBank[cleanNode][level].concat(EXTRA_QUESTION_BANK[node][level]);
-                }
+        try {
+            // 讀取生成時間
+            if (typeof EXTRA_DATA_UPDATE_TIME !== 'undefined') {
+                timeBadge.innerHTML = `📅 本地題庫最後更新：${EXTRA_DATA_UPDATE_TIME}`; 
+            } else {
+                timeBadge.innerHTML = `📅 本地題庫最後更新：尚未進行全量更新`;
             }
-        }
 
-        // 進行稽核
-        auditData = Object.keys(NODES_DESCRIPTIONS).map(code => {
-            const bank = masterBank[code] || { beginner: [], intermediate: [], advanced: [], literacy: [] };
-            
-            // 過濾佔位符題目 (vs app.js mergeExtraQuestions)
-            const filterPlaceholders = (qs) => (qs || []).filter(q => {
-                const isFake1 = (q.options || []).some(opt => opt.includes('錯誤值') || opt.includes('正確結果'));
-                const isFake2 = q.exp && q.exp.includes('基礎題型');
-                const isFake3 = (q.options || []).some(opt => opt.includes('此為正確的觀念描述') || opt.includes('該觀念的錯誤誤解') || opt.includes('完全不相干的描述'));
-                return !isFake1 && !isFake2 && !isFake3;
+            // 檢查變數
+            if (typeof NODES_DESCRIPTIONS === 'undefined') {
+                throw new Error("找不到 NODES_DESCRIPTIONS 變數 (data.js 載入失敗)");
+            }
+            if (typeof QUESTION_BANK === 'undefined') {
+                throw new Error("找不到 QUESTION_BANK 變數 (data.js 載入失敗)");
+            }
+
+            console.log("Auditing nodes...");
+            const extra1 = typeof EXTRA_QUESTION_BANK !== 'undefined' ? EXTRA_QUESTION_BANK : {};
+            const extra2 = typeof EXTRA_QUESTION_BANK_2 !== 'undefined' ? EXTRA_QUESTION_BANK_2 : {};
+
+            auditData = Object.keys(NODES_DESCRIPTIONS).map(code => {
+                const cleanCode = code.trim().toUpperCase();
+                const b1 = extra1[cleanCode] || { beginner: [], intermediate: [], advanced: [], literacy: [] };
+                const b2 = extra2[cleanCode] || { beginner: [], intermediate: [], advanced: [], literacy: [] };
+                
+                const filterPlaceholders = (qs) => (qs || []).filter(q => {
+                    if (!q || !q.options) return false;
+                    const isFake1 = (q.options || []).some(opt => opt.includes('錯誤值') || opt.includes('正確結果'));
+                    const isFake2 = q.exp && q.exp.includes('基礎題型');
+                    const isFake3 = (q.options || []).some(opt => opt.includes('此為正確的觀念描述') || opt.includes('該觀念的錯誤誤解') || opt.includes('完全不相干的描述') || opt.includes('符合數學定義的正確敘述'));
+                    return !isFake1 && !isFake2 && !isFake3;
+                });
+
+                const getCounts = (bank) => {
+                    const raw = (bank.beginner || []).length + (bank.intermediate || []).length + (bank.advanced || []).length + (bank.literacy || []).length;
+                    const b = filterPlaceholders(bank.beginner).length;
+                    const i = filterPlaceholders(bank.intermediate).length;
+                    const a = filterPlaceholders(bank.advanced).length;
+                    const l = filterPlaceholders(bank.literacy).length;
+                    return { b, i, a, l, total: b + i + a + l, rawTotal: raw };
+                };
+
+                const b1_c = getCounts(b1);
+                const b2_c = getCounts(b2);
+
+                const hasPlaceholder = (b1_c.rawTotal > b1_c.total) || (b2_c.rawTotal > b2_c.total);
+
+                return {
+                    code,
+                    desc: NODES_DESCRIPTIONS[code],
+                    b1: b1_c,
+                    b2: b2_c,
+                    total: b1_c.total + b2_c.total,
+                    hasPlaceholder
+                };
             });
 
-            const rawB = (bank.beginner || []).length;
-            const rawI = (bank.intermediate || []).length;
-            const rawA = (bank.advanced || []).length;
-            const rawL = (bank.literacy || []).length;
-            const rawTotal = rawB + rawI + rawA + rawL;
+            updateStats();
+            renderAuditTable();
+            console.log("Audit Complete.");
 
-            const b = filterPlaceholders(bank.beginner).length;
-            const i = filterPlaceholders(bank.intermediate).length;
-            const a = filterPlaceholders(bank.advanced).length;
-            const l = filterPlaceholders(bank.literacy).length;
-            const total = b + i + a + l;
-            
-            const hasPlaceholder = (rawTotal > total);
-
-            return {
-                code,
-                desc: NODES_DESCRIPTIONS[code],
-                b, i, a, l, total,
-                hasPlaceholder
-            };
-        });
-
-        updateStats();
-        renderAuditTable();
+        } catch (err) {
+            console.error("Audit Init Error:", err);
+            timeBadge.innerHTML += `<br><span style='color:red; font-weight:bold;'>❌ 初始化失敗: ${err.message}</span>`;
+            if (err.stack) console.log(err.stack);
+        }
     }
 
     function updateStats() {
-        const total = auditData.length;
-        const covered = auditData.filter(d => d.total > 0).length;
-        const missing = total - covered;
-        const totalQs = auditData.reduce((sum, d) => sum + d.total, 0);
+        const totalNodes = auditData.length;
+        const bank1Qs = auditData.reduce((sum, d) => sum + d.b1.total, 0);
+        const bank2Qs = auditData.reduce((sum, d) => sum + d.b2.total, 0);
+        const totalQs = bank1Qs + bank2Qs;
 
-        document.getElementById('total-nodes').textContent = total;
-        document.getElementById('coverage-pct').textContent = Math.round((covered / total) * 100) + '%';
-        document.getElementById('missing-count').textContent = missing;
+        document.getElementById('total-nodes').textContent = totalNodes;
+        document.getElementById('bank1-qs').textContent = bank1Qs;
+        document.getElementById('bank2-qs').textContent = bank2Qs;
         document.getElementById('total-qs').textContent = totalQs;
     }
 
@@ -498,8 +509,6 @@
         }
 
         // 排序：缺題優先
-        filtered.sort((a, b) => a.total - b.total);
-
         filtered.forEach(d => {
             const tr = document.createElement('tr');
             
@@ -507,11 +516,11 @@
             if (d.hasPlaceholder) {
                 statusHtml = '<span class="status-pill" style="background: #E5E0FF; color: #5856D6;">🪹 混入空殼</span>';
             } else if (d.total === 0) {
-                statusHtml = '<span class="status-pill status-danger">❌ 缺題</span>';
-            } else if (d.total < 3) {
-                statusHtml = '<span class="status-pill status-warn">⚠️ 低量</span>';
+                statusHtml = '<span class="status-pill status-danger">❌ 完全缺題</span>';
+            } else if (d.b1.total < 5 || d.b2.total < 5) {
+                statusHtml = '<span class="status-pill status-warn">⚠️ 題庫未滿</span>';
             } else {
-                statusHtml = '<span class="status-pill status-success">✅ 充足</span>';
+                statusHtml = '<span class="status-pill status-success">✅ 雙題庫充足</span>';
             }
 
             tr.innerHTML = `
@@ -520,10 +529,18 @@
                 <td>${d.desc}</td>
                 <td>
                     <div class="counts">
-                        <span class="count-badge">${d.b}</span>
-                        <span class="count-badge">${d.i}</span>
-                        <span class="count-badge">${d.a}</span>
-                        <span class="count-badge" style="background:#FFE5E5; color:var(--danger);">${d.l}</span>
+                        <span class="count-badge" style="background:#E5F0FF; color:#007AFF;">${d.b1.b}</span>
+                        <span class="count-badge" style="background:#E5F0FF; color:#007AFF;">${d.b1.i}</span>
+                        <span class="count-badge" style="background:#E5F0FF; color:#007AFF;">${d.b1.a}</span>
+                        <span class="count-badge" style="background:#E5F0FF; color:#007AFF;">${d.b1.l}</span>
+                    </div>
+                </td>
+                <td>
+                    <div class="counts">
+                        <span class="count-badge" style="background:#FFF5E5; color:#FF9500;">${d.b2.b}</span>
+                        <span class="count-badge" style="background:#FFF5E5; color:#FF9500;">${d.b2.i}</span>
+                        <span class="count-badge" style="background:#FFF5E5; color:#FF9500;">${d.b2.a}</span>
+                        <span class="count-badge" style="background:#FFF5E5; color:#FF9500;">${d.b2.l}</span>
                     </div>
                 </td>
             `;
@@ -644,11 +661,20 @@
                 }
             }
         }
+        if (typeof EXTRA_QUESTION_BANK_2 !== 'undefined') {
+            for (const node in EXTRA_QUESTION_BANK_2) {
+                const cleanNode = node.trim().toUpperCase();
+                if (!masterBank[cleanNode]) masterBank[cleanNode] = { beginner: [], intermediate: [], advanced: [], literacy: [] };
+                for (const level in EXTRA_QUESTION_BANK_2[node]) {
+                    masterBank[cleanNode][level] = (masterBank[cleanNode][level] || []).concat(EXTRA_QUESTION_BANK_2[node][level]);
+                }
+            }
+        }
 
         const filterPlaceholders = (qs) => (qs || []).filter(q => {
             const isFake1 = (q.options || []).some(opt => opt.includes('錯誤值') || opt.includes('正確結果'));
             const isFake2 = q.exp && q.exp.includes('基礎題型');
-            const isFake3 = (q.options || []).some(opt => opt.includes('此為正確的觀念描述') || opt.includes('該觀念的錯誤誤解') || opt.includes('完全不相干的描述'));
+            const isFake3 = (q.options || []).some(opt => opt.includes('此為正確的觀念描述') || opt.includes('該觀念的錯誤誤解') || opt.includes('完全不相干的描述') || opt.includes('符合數學定義的正確敘述'));
             return !isFake1 && !isFake2 && !isFake3;
         });
 
